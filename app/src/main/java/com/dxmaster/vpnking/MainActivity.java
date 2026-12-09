@@ -116,6 +116,8 @@ public class MainActivity extends Activity {
     private boolean serviceStarted = false;
     private int prevMode = AudioManager.MODE_NORMAL;
     private boolean prevSpeaker = false;
+    private boolean phoneMode = true;
+    private Button routeButton;
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> { };
 
     private int dp(int v) {
@@ -746,6 +748,14 @@ public class MainActivity extends Activity {
         serviceStarted = false;
     }
 
+    private void toggleRoute() {
+        phoneMode = !phoneMode;
+        prefs.edit().putBoolean("phone_mode", phoneMode).apply();
+        if (routeButton != null) routeButton.setText(phoneMode ? "📞" : "🎧");
+        routeAudio();
+        toast(phoneMode ? "ফোন মোড: ফোনের স্পিকার ও মাইক" : "অটো মোড: হেডসেট থাকলে হেডসেট");
+    }
+
     private boolean isCallHeadset(int type) {
         if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET
                 || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
@@ -758,6 +768,22 @@ public class MainActivity extends Activity {
     private void routeAudio() {
         if (audioManager == null || !audioActive) return;
         try {
+            if (phoneMode) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    AudioDeviceInfo spk = null;
+                    for (AudioDeviceInfo d : audioManager.getAvailableCommunicationDevices()) {
+                        if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) spk = d;
+                    }
+                    AudioDeviceInfo now = audioManager.getCommunicationDevice();
+                    if (spk != null && (now == null || now.getId() != spk.getId())) {
+                        audioManager.setCommunicationDevice(spk);
+                    }
+                } else {
+                    audioManager.setBluetoothScoOn(false);
+                    if (!audioManager.isSpeakerphoneOn()) audioManager.setSpeakerphoneOn(true);
+                }
+                return;
+            }
             if (Build.VERSION.SDK_INT >= 31) {
                 AudioDeviceInfo headset = null, speaker = null;
                 for (AudioDeviceInfo d : audioManager.getAvailableCommunicationDevices()) {
@@ -868,6 +894,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         prefs = getSharedPreferences("dx_master", MODE_PRIVATE);
+        phoneMode = prefs.getBoolean("phone_mode", true);
         extRoot = new File(getFilesDir(), "extensions");
         extRoot.mkdirs();
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -914,6 +941,8 @@ public class MainActivity extends Activity {
         topBar.addView(titleBox, tp);
         topBar.addView(makeButton("🔑", v -> webView.loadUrl(LOGIN)));
         topBar.addView(makeButton("🏠", v -> webView.loadUrl(HOME)));
+        routeButton = makeButton(phoneMode ? "📞" : "🎧", v -> toggleRoute());
+        topBar.addView(routeButton);
         extButton = makeButton("🧩", v -> showExtensionMenu());
         topBar.addView(extButton);
         modeButton = makeButton("📱", v -> toggleBrowserMode());
